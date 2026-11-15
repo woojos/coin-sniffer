@@ -1,8 +1,15 @@
 // Headless core: owns every rule of a Run and never imports Phaser.
-import { MINER_TUNING, MONSTER_TUNING, SWORD, type Weapon } from '../data/tuning';
+import { MINER_TUNING, SWORD, type Weapon } from '../data/tuning';
 import { touchesCoin, type Coin } from './coins';
 import { areaAt, generateLevel, type Level } from './level';
-import { hitMonster, touchesMiner, updateMonster, type Monster } from './monsters';
+import {
+  advanceMonsters,
+  advanceShots,
+  hitMonster,
+  touchesMiner,
+  type Monster,
+  type Shot,
+} from './monsters';
 import { moveMiner, type Direction, type Miner } from './miner';
 import { createRandom } from './random';
 import { inSwingArc } from './swing';
@@ -11,7 +18,7 @@ import { tileKey, type Tile } from './tile';
 export type { Corridor, Level, Rect, Room, RoomKind } from './level';
 export type { Tile } from './tile';
 export type { Coin } from './coins';
-export type { Monster, MonsterKind } from './monsters';
+export type { Monster, MonsterKind, Shot } from './monsters';
 export type { Direction, Miner } from './miner';
 export type { Denomination, Weapon } from '../data/tuning';
 
@@ -22,6 +29,8 @@ export interface RunOptions {
   seed: number;
   /** False spawns no Monsters, so walking, Coins and Levels can be exercised on their own. Defaults to true. */
   monsters?: boolean;
+  /** Level number to start on, for tests and debugging; defaults to 1. */
+  startLevel?: number;
 }
 
 export interface RunInput {
@@ -56,6 +65,8 @@ export interface RunState {
   readonly coins: readonly Coin[];
   /** Monsters on the current Level, where they stand now. */
   readonly monsters: readonly Monster[];
+  /** Spitter shots in flight. */
+  readonly shots: readonly Shot[];
   /** Areas the Miner has entered; the rest of the Level stays dark. */
   readonly visited: VisitedAreas;
 }
@@ -83,11 +94,13 @@ const STEP_MS = (0.1 / MINER_TUNING.speed) * 1000;
 
 export function createRun(options: RunOptions): Run {
   const levelSeeds = createRandom(options.seed ^ LEVEL_SEED_SALT);
-  let levelNumber = 1;
+  let levelNumber = Math.max(1, Math.floor(options.startLevel ?? 1));
   let level!: Level;
   let miner!: Miner;
   let coins: readonly Coin[] = [];
   let monsters: readonly Monster[] = [];
+  let shots: readonly Shot[] = [];
+  let nextShotId = 0;
   let score = 0;
   let life: number = MINER_TUNING.life;
   let invulnerableMs = 0;
@@ -119,6 +132,7 @@ export function createRun(options: RunOptions): Run {
     miner = { x: level.startGate.x + 0.5, y: level.startGate.y + 0.5, facing };
     coins = level.coins;
     monsters = options.monsters === false ? [] : level.monsters;
+    shots = [];
     swingElapsedMs = null;
     visitedRooms = [];
     visitedCorridors = [];
@@ -132,13 +146,17 @@ export function createRun(options: RunOptions): Run {
       .filter((m) => m.life > 0);
   };
 
-  /** A touching Monster deals its damage, unless the Miner is still invulnerable from the last hit. */
-  const takeContactDamage = (): void => {
+  /** Takes `damage` unless the Miner is still invulnerable from an earlier hit. */
+  const hurtMiner = (damage: number): void => {
     if (invulnerableMs > 0) return;
-    const attacker = monsters.find((m) => touchesMiner(m, miner));
-    if (!attacker) return;
-    life = Math.max(0, life - MONSTER_TUNING[attacker.kind].damage);
+    life = Math.max(0, life - damage);
     invulnerableMs = MINER_TUNING.invulnerabilityMs;
+  };
+
+  /** A touching Monster deals its damage, whether it crawled into him or dashed at him. */
+  const takeContactDamage = (): void => {
+    const attacker = monsters.find((m) => touchesMiner(m, miner));
+    if (attacker) hurtMiner(attacker.damage);
   };
 
   const descend = (): void => {
@@ -162,7 +180,12 @@ export function createRun(options: RunOptions): Run {
         return false;
       }
     }
-    monsters = monsters.map((m) => updateMonster(m, level.rooms[m.room]!, miner, ms));
+    const advanced = advanceMonsters(monsters, level.rooms, miner, ms);
+    monsters = advanced.monsters;
+    shots = [...shots, ...advanced.shots.map((shot) => ({ ...shot, id: nextShotId++ }))];
+    const flight = advanceShots(shots, level, miner, ms);
+    shots = flight.shots;
+    for (const hit of flight.hits) hurtMiner(hit.damage);
     if (swingElapsedMs !== null) {
       swingElapsedMs += ms;
       if (swingElapsedMs >= weapon.swingTimeMs) {
@@ -192,6 +215,7 @@ export function createRun(options: RunOptions): Run {
           : { facing: swingFacing, progress: Math.min(1, swingElapsedMs / weapon.swingTimeMs) },
       coins,
       monsters,
+      shots,
       visited: { rooms: [...visitedRooms], corridors: [...visitedCorridors] },
     }),
     update(input, elapsedMs) {

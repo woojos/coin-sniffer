@@ -6,7 +6,9 @@ import {
   type Direction,
   type Level,
   type Monster,
+  type MonsterKind,
   type Run,
+  type Shot,
   type SwingState,
   type Tile,
   type VisitedAreas,
@@ -26,13 +28,20 @@ const COLOURS = {
   facing: 0xffffff,
   startGate: 0x4caf50,
   endGate: 0xf2c14e,
-  crawler: 0xc0392b,
+  shot: 0xffe066,
   monsterHit: 0xffffff,
   swing: 0xffffff,
   lifeBar: 0xd64545,
   lifeBarBack: 0x3a1010,
   hud: '#f2c14e',
 } as const;
+
+/** Each Monster kind is a different colour, so threats read at a glance. */
+const MONSTER_COLOURS: Readonly<Record<MonsterKind, number>> = {
+  crawler: 0xc0392b,
+  spitter: 0x9b59b6,
+  charger: 0xe67e22,
+};
 
 /** Bronze, silver, gold, ruby and diamond: colour, size and shape all differ, so value reads at a glance. */
 const COIN_LOOKS: Readonly<Record<Denomination, { colour: number; radius: number; shape: 'disc' | 'gem' }>> = {
@@ -79,6 +88,7 @@ export class PlayScene extends Scene {
   private levelGraphics!: GameObjects.Graphics;
   private coinGraphics!: GameObjects.Graphics;
   private monsterGraphics!: GameObjects.Graphics;
+  private shotGraphics!: GameObjects.Graphics;
   private swingGraphics!: GameObjects.Graphics;
   /** The facing of the last Swing to land, and how much longer its arc stays on screen. */
   private swingAfterglow: { facing: Direction; ms: number } | null = null;
@@ -114,6 +124,7 @@ export class PlayScene extends Scene {
     this.levelGraphics = this.add.graphics();
     this.coinGraphics = this.add.graphics();
     this.monsterGraphics = this.add.graphics();
+    this.shotGraphics = this.add.graphics();
     this.swingGraphics = this.add.graphics();
     const minerPx = MINER_TUNING.size * TILE_PX;
     this.miner = this.add.rectangle(0, 0, minerPx, minerPx, COLOURS.miner);
@@ -176,7 +187,7 @@ export class PlayScene extends Scene {
   }
 
   private render(elapsedMs = 0): void {
-    const { level, levelNumber, miner, life, invulnerableMs, weapon, swing, visited, coins, monsters, score } =
+    const { level, levelNumber, miner, life, invulnerableMs, weapon, swing, visited, coins, monsters, shots, score } =
       this.run.state();
     if (level !== this.drawnLevel) {
       this.cameras.main.setBounds(0, 0, level.width * TILE_PX, level.height * TILE_PX);
@@ -196,6 +207,7 @@ export class PlayScene extends Scene {
       this.drawnCoinKey = coinKey;
     }
     this.drawMonsters(monsters);
+    this.drawShots(shots);
     this.hudText.setText(`Level ${levelNumber}   Score: ${score}`);
     this.drawLifeBar(life);
 
@@ -244,14 +256,29 @@ export class PlayScene extends Scene {
   /** Draws Monsters in visited areas only; Monsters in the dark stay hidden. */
   private drawMonsters(monsters: readonly Monster[]): void {
     const g = this.monsterGraphics.clear();
-    const size = MONSTER_TUNING.crawler.size * TILE_PX;
     for (const monster of monsters) {
-      if (!this.lit.has(tileKey({ x: Math.floor(monster.x), y: Math.floor(monster.y) }))) continue;
+      if (!this.isLit(monster.x, monster.y)) continue;
+      const radius = (MONSTER_TUNING[monster.kind].size * TILE_PX) / 2;
       const cx = monster.x * TILE_PX;
       const cy = monster.y * TILE_PX;
-      g.fillStyle(monster.flashMs > 0 ? COLOURS.monsterHit : COLOURS.crawler).fillCircle(cx, cy, size / 2);
-      g.lineStyle(2, 0x000000, 0.6).strokeCircle(cx, cy, size / 2);
+      g.fillStyle(monster.flashMs > 0 ? COLOURS.monsterHit : MONSTER_COLOURS[monster.kind]).fillCircle(cx, cy, radius);
+      g.lineStyle(2, 0x000000, 0.6).strokeCircle(cx, cy, radius);
     }
+  }
+
+  /** Draws Spitter shots in visited areas only, so ranged threats are visible in time to dodge. */
+  private drawShots(shots: readonly Shot[]): void {
+    const g = this.shotGraphics.clear();
+    const radius = (MONSTER_TUNING.spitter.shotSize * TILE_PX) / 2;
+    for (const shot of shots) {
+      if (!this.isLit(shot.x, shot.y)) continue;
+      g.fillStyle(COLOURS.shot).fillCircle(shot.x * TILE_PX, shot.y * TILE_PX, radius);
+    }
+  }
+
+  /** Whether the tile under a point has been visited, so drawing there is not hidden by darkness. */
+  private isLit(x: number, y: number): boolean {
+    return this.lit.has(tileKey({ x: Math.floor(x), y: Math.floor(y) }));
   }
 
   private drawLifeBar(life: number): void {

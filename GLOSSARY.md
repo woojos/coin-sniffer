@@ -53,6 +53,14 @@ A Monster that keeps its distance and shoots at the Miner.
 **Charger**:
 A Monster that waits, then dashes at the Miner.
 
+**Shot**:
+What a Spitter fires at the Miner; it flies in a straight line and deals plain damage.
+_Avoid_: Projectile, bullet, missile
+
+**Dash**:
+A Charger's quick straight charge at the Miner after a wait.
+_Avoid_: Charge, rush, lunge
+
 **Weapon**:
 What the Miner fights with, defined by parameters such as attack strength. The Miner starts with a sword.
 _Avoid_: Gear, equipment

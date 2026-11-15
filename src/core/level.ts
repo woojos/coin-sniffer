@@ -259,7 +259,7 @@ function toLevel(seed: number, levelNumber: number, draft: Draft, random: Random
     ],
     [startGate, endGate],
   );
-  const monsters = placeMonsters(random, rooms, startRoom.id, [startGate, endGate]);
+  const monsters = placeMonsters(random, rooms, startRoom.id, [startGate, endGate], levelNumber);
 
   return { seed, width, height, floor, rooms, corridors, mainPath, startGate, endGate, coins, monsters };
 }
