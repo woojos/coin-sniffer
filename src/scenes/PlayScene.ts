@@ -95,6 +95,8 @@ export class PlayScene extends Scene {
   private lastSwing: SwingState | null = null;
   private lifeBar!: GameObjects.Graphics;
   private hudText!: GameObjects.Text;
+  /** Dims the screen and says the Run is paused; hidden while playing. */
+  private pauseScreen!: GameObjects.Container;
   /** Floor tiles of visited areas, by tile key. */
   private lit = new Map<string, Tile>();
   private miner!: GameObjects.Rectangle;
@@ -141,12 +143,15 @@ export class PlayScene extends Scene {
       .setScrollFactor(0)
       .setDepth(1);
     this.lifeBar = this.add.graphics().setScrollFactor(0).setDepth(1);
+    this.pauseScreen = this.createPauseScreen();
 
     this.wireDirectionKeys();
     this.render();
   }
 
   override update(_time: number, delta: number): void {
+    // A paused Run ignores updates in the core; skipping here also freezes the view.
+    if (this.run.state().status === 'paused') return;
     const lastKey = this.heldKeys[this.heldKeys.length - 1];
     const direction = lastKey ? (KEY_DIRECTIONS[lastKey] ?? null) : null;
     this.run.update({ direction, swing: this.swingHeld || this.swingTapped }, delta);
@@ -156,10 +161,68 @@ export class PlayScene extends Scene {
     if (status === 'over') this.scene.start('RunOver', { score, levelNumber });
   }
 
+  /** A dimming layer with the paused message; it covers only the HUD, never the Run itself. */
+  private createPauseScreen(): GameObjects.Container {
+    const { width, height } = this.scale;
+    return this.add
+      .container(0, 0, [
+        this.add.rectangle(0, 0, width, height, COLOURS.darkness, 0.65).setOrigin(0),
+        this.add
+          .text(width / 2, height / 2 - 20, 'Paused', {
+            fontFamily: 'monospace',
+            fontSize: '48px',
+            color: COLOURS.hud,
+          })
+          .setOrigin(0.5),
+        this.add
+          .text(width / 2, height / 2 + 40, 'Esc or Space to resume', {
+            fontFamily: 'monospace',
+            fontSize: '20px',
+            color: '#aaaaaa',
+          })
+          .setOrigin(0.5),
+      ])
+      .setScrollFactor(0)
+      .setDepth(2)
+      .setVisible(false);
+  }
+
+  private pause(): void {
+    if (this.run.state().status !== 'playing') return;
+    this.run.pause();
+    this.forgetInput();
+    this.pauseScreen.setVisible(true);
+  }
+
+  private resume(): void {
+    if (this.run.state().status !== 'paused') return;
+    this.run.resume();
+    this.forgetInput();
+    this.pauseScreen.setVisible(false);
+  }
+
+  /** Drops every held key, so a key released while paused never feels stuck afterwards. */
+  private forgetInput(): void {
+    this.heldKeys = [];
+    this.swingHeld = false;
+    this.swingTapped = false;
+  }
+
   private wireDirectionKeys(): void {
     const keyboard = this.input.keyboard!;
-    keyboard.addCapture('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE');
+    keyboard.addCapture('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,ESC');
     const onDown = (event: KeyboardEvent): void => {
+      if (event.code === 'Escape') {
+        if (event.repeat) return;
+        if (this.run.state().status === 'paused') this.resume();
+        else this.pause();
+        return;
+      }
+      // While paused, Space is the resume key rather than a Swing.
+      if (this.run.state().status === 'paused') {
+        if (event.code === 'Space' && !event.repeat) this.resume();
+        return;
+      }
       if (event.code === 'Space' && !event.repeat) {
         this.swingHeld = true;
         this.swingTapped = true;
@@ -173,8 +236,7 @@ export class PlayScene extends Scene {
     };
     // Key-up events are lost while the window is unfocused, so forget held keys then.
     const onBlur = (): void => {
-      this.heldKeys = [];
-      this.swingHeld = false;
+      this.forgetInput();
     };
     keyboard.on('keydown', onDown);
     keyboard.on('keyup', onUp);

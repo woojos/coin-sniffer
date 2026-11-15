@@ -1,4 +1,5 @@
 import { Scene } from 'phaser';
+import { addKeyboardMenu } from './menu';
 
 export class TitleScene extends Scene {
   constructor() {
@@ -16,17 +17,9 @@ export class TitleScene extends Scene {
       })
       .setOrigin(0.5);
 
-    // Full menu navigation comes in a later ticket; for now Enter starts a Run.
-    this.add
-      .text(width / 2, height / 2 + 40, '> Play', {
-        fontFamily: 'monospace',
-        fontSize: '32px',
-        color: '#ffffff',
-      })
-      .setOrigin(0.5);
-
-    this.input.keyboard!.once('keydown-ENTER', () => {
-      this.scene.start('Play');
-    });
+    addKeyboardMenu(this, { x: width / 2, y: height / 2 + 40 }, [
+      { label: 'Play', choose: () => this.scene.start('Play') },
+      { label: 'High Scores', choose: () => this.scene.start('HighScores') },
+    ]);
   }
 }

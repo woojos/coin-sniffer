@@ -1,11 +1,12 @@
 import { Scene } from 'phaser';
+import { addKeyboardMenu } from './menu';
 
 export interface RunOverData {
   readonly score: number;
   readonly levelNumber: number;
 }
 
-/** Shown when the Miner's Life reaches zero. Initials, Play again and Title options come in a later ticket. */
+/** Shown when the Miner's Life reaches zero. Initials entry comes in a later ticket. */
 export class RunOverScene extends Scene {
   constructor() {
     super('RunOver');
@@ -19,10 +20,15 @@ export class RunOverScene extends Scene {
     text(height / 3, 'Game Over', 56, '#d64545');
     text(height / 2, `Score: ${data.score}`, 32, '#f2c14e');
     text(height / 2 + 44, `Level reached: ${data.levelNumber}`, 24, '#ffffff');
-    text(height - 80, 'Press Enter', 20, '#aaaaaa');
 
-    this.input.keyboard!.once('keydown-ENTER', () => {
-      this.scene.start('Title');
-    });
+    addKeyboardMenu(
+      this,
+      { x: width / 2, y: height / 2 + 132 },
+      [
+        { label: 'Play again', choose: () => this.scene.start('Play') },
+        { label: 'Title', choose: () => this.scene.start('Title') },
+      ],
+      () => this.scene.start('Title'),
+    );
   }
 }

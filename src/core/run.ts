@@ -81,6 +81,10 @@ export interface SwingState {
 export interface Run {
   state(): RunState;
   update(input: RunInput, elapsedMs: number): void;
+  /** Stops the Run from advancing; a paused Run ignores every update until resumed. */
+  pause(): void;
+  /** Lets a paused Run carry on from exactly where it stopped. */
+  resume(): void;
 }
 
 /** Mixed into the Run's seed for the stream that seeds later Levels, so it differs from Level 1's own stream. */
@@ -103,6 +107,7 @@ export function createRun(options: RunOptions): Run {
   let nextShotId = 0;
   let score = 0;
   let life: number = MINER_TUNING.life;
+  let paused = false;
   let invulnerableMs = 0;
   const weapon = SWORD;
   /** Whether the Swing key was held at the last update, so holding it does not repeat. */
@@ -203,7 +208,7 @@ export function createRun(options: RunOptions): Run {
     state: () => ({
       levelNumber,
       score,
-      status: life > 0 ? 'playing' : 'over',
+      status: life === 0 ? 'over' : paused ? 'paused' : 'playing',
       level,
       miner,
       life,
@@ -219,7 +224,7 @@ export function createRun(options: RunOptions): Run {
       visited: { rooms: [...visitedRooms], corridors: [...visitedCorridors] },
     }),
     update(input, elapsedMs) {
-      if (life === 0) return;
+      if (life === 0 || paused) return;
       const pressed = input.swing === true && !swingHeld;
       swingHeld = input.swing === true;
       if (pressed && swingElapsedMs === null && swingCooldownMs === 0) {
@@ -231,6 +236,12 @@ export function createRun(options: RunOptions): Run {
       for (let i = 0; i < steps; i++) {
         if (!step(input.direction, elapsedMs / steps)) return;
       }
+    },
+    pause() {
+      if (life > 0) paused = true;
+    },
+    resume() {
+      paused = false;
     },
   };
 }
